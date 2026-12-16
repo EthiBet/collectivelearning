@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collective Learning | Virtual Classroom & Meeting</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                        },
+                        surface: {
+                            900: '#0f1115',
+                            800: '#181b21',
+                            700: '#232730',
+                            600: '#2e333f'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0f1115;
+            color: #f3f4f6;
+            overflow-x: hidden;
+        }
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2e333f;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b5563;
+        }
+        /* Mirror local webcam */
+        .mirror-video {
+            transform: scaleX(-1);
+        }
+        /* Active speaker glow */
+        .speaking-ring {
+            box-shadow: 0 0 0 2px #10b981, 0 0 15px rgba(16, 185, 129, 0.35);
+        }
+        /* Canvas cursor styles */
+        .cursor-select { cursor: default; }
+        .cursor-pen { cursor: crosshair; }
+        .cursor-eraser { cursor: cell; }
+        .cursor-text { cursor: text; }
+        /* Interactive text boxes on whiteboard */
+        .wb-text-item {
+            position: absolute;
+            white-space: pre-wrap;
+            word-break: break-word;
+            line-height: 1.25;
+            font-weight: 600;
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1.5px dashed transparent;
+            user-select: none;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .wb-text-item:hover {
+            border-color: rgba(59, 130, 246, 0.45);
+            background-color: rgba(59, 130, 246, 0.04);
+        }
+        .wb-text-item.selected {
+            border-color: #2563eb;
+            background-color: rgba(59, 130, 246, 0.08);
+            box-shadow: 0 2px 10px rgba(37, 99, 235, 0.12);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none">
+
+    <!-- ==================== ENTRY / LOBBY SCREEN ==================== -->
+    <div id="lobby-screen" class="fixed inset-0 z-50 bg-surface-900 flex flex-col items-center justify-center p-4">
+        <!-- Top Brand Header -->
+        <div class="absolute top-6 left-6 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+                <i data-lucide="graduation-cap" class="w-6 h-6 text-white"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight text-white">Collective Learning</h1>
+                <p class="text-xs text-gray-400">Collaborative Video & Whiteboard</p>
+            </div>
+        </div>
+
+        <!-- GitHub Code / Deploy Helper Button -->
+        <button onclick="openGithubModal()" class="absolute top-6 right-6 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 border border-gray-800 text-xs font-medium text-gray-300 transition">
+            <i data-lucide="github" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">GitHub & Vercel Setup</span>
+        </button>
+
+        <!-- Main Join Card -->
+        <div class="w-full max-w-md bg-surface-800 border border-gray-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div class="text-center mb-6">
+                <h2 class="text-2xl font-bold text-white mb-1">Join Session</h2>
+                <p class="text-sm text-gray-400">Enter your display name to join the room</p>
+            </div>
+
+            <!-- Camera Preview Box -->
+            <div class="relative w-full aspect-video bg-surface-900 rounded-2xl overflow-hidden border border-gray-800 mb-6 flex items-center justify-center">
+                <video id="lobby-video" autoplay muted playsinline class="w-full h-full object-cover mirror-video hidden"></video>
+                
+                <!-- Fallback / Camera Off Avatar -->
+                <div id="lobby-avatar" class="flex flex-col items-center justify-center text-center p-4">
+                    <div class="w-16 h-16 rounded-full bg-surface-700 flex items-center justify-center text-xl font-bold text-blue-400 mb-2 border border-gray-700">
+                        <i data-lucide="user" class="w-8 h-8"></i>
+                    </div>
+                    <span id="lobby-cam-status" class="text-xs text-gray-400">Camera preview ready</span>
+                </div>
+
+                <!-- Lobby Media Quick Toggles -->
+                <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-surface-900/80 backdrop-blur-md px-3 py-1.5 rounded-full border border-gray-700/70">
+                    <button type="button" id="lobby-mic-btn" onclick="toggleLobbyMic()" class="p-2 rounded-full bg-surface-700 hover:bg-surface-600 text-white transition" title="Toggle Microphone">
+                        <i data-lucide="mic" id="lobby-mic-icon" class="w-4 h-4"></i>
+                    </button>
+                    <button type="button" id="lobby-cam-btn" onclick="toggleLobbyCam()" class="p-2 rounded-full bg-surface-700 hover:bg-surface-600 text-white transition" title="Toggle Camera">
+                        <i data-lucide="video" id="lobby-cam-icon" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Join Form -->
+            <form id="join-form" onsubmit="handleJoin(event)" class="space-y-4">
+                <div>
+                    <label for="username-input" class="block text-xs font-medium text-gray-400 uppercase tracking-wider mb-1.5">Your Name</label>
+                    <div class="relative">
+                        <input 
+                            type="text" 
+                            id="username-input" 
+                            required 
+                            autocomplete="off"
+                            placeholder="e.g. Alex Rivera" 
+                            class="w-full px-4 py-3 bg-surface-900 border border-gray-700 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 rounded-xl text-white placeholder-gray-500 outline-none transition text-sm"
+                        >
+                        <!-- Subtle badge shown dynamically if host key is typed -->
+                        <span id="host-detected-badge" class="hidden absolute right-3 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-md">
+                            Host Verified
+                        </span>
+                    </div>
+                </div>
+
+                <button type="submit" class="w-full py-3.5 px-4 bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white font-semibold rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2">
+                    <span>Join Collective Learning</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MAIN MEETING ROOM ==================== -->
+    <div id="meeting-screen" class="hidden flex-1 flex flex-col h-full overflow-hidden">
+        
+        <!-- Top Bar -->
+        <header class="h-14 px-4 sm:px-6 bg-surface-900 border-b border-gray-800/80 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center">
+                    <i data-lucide="graduation-cap" class="w-4 h-4 text-white"></i>
+                </div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-semibold text-sm sm:text-base text-white">Collective Learning</h1>
+                    <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        Live Room
+                    </span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <div id="meeting-timer" class="text-xs font-mono text-gray-400 bg-surface-800 px-2.5 py-1 rounded-lg border border-gray-800">
+                    00:00
+                </div>
+                <button onclick="openGithubModal()" class="p-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-gray-300 border border-gray-800 transition" title="GitHub & Vercel Code">
+                    <i data-lucide="code-2" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Workspace (Video Grid + Optional Whiteboard + Optional Chat Drawer) -->
+        <main class="flex-1 flex overflow-hidden relative p-3 sm:p-4 gap-3 sm:gap-4">
+            
+            <!-- Left / Center Stage -->
+            <div id="stage-container" class="flex-1 flex flex-col gap-3 sm:gap-4 overflow-hidden">
+                
+                <!-- SHARED WHITEBOARD PANEL (Hidden by default; toggled by Host "Betselot") -->
+                <div id="whiteboard-section" class="hidden flex-1 flex flex-col bg-white rounded-2xl overflow-hidden shadow-2xl border border-gray-700 relative min-h-[280px]">
+                    <!-- Whiteboard Header / Broadcast Banner -->
+                    <div class="bg-surface-800 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-gray-700">
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                Host Whiteboard
+                            </span>
+                            <span class="text-xs text-gray-300 hidden sm:inline">Everyone in the room can see your board live</span>
+                        </div>
+
+                        <!-- Whiteboard Drawing Tools -->
+                        <div class="flex items-center gap-1.5 sm:gap-2">
+                            <!-- Select / Move Tool -->
+                            <button onclick="setWbTool('select')" id="wb-tool-select" class="p-2 rounded-lg bg-surface-700 hover:bg-surface-600 text-gray-200 text-xs font-medium flex items-center gap-1 transition" title="Select, move, or double-click text boxes to edit">
+                                <i data-lucide="mouse-pointer-2" class="w-3.5 h-3.5"></i>
+                                <span class="hidden md:inline">Select</span>
+                            </button>
+                            <!-- Pen Tool -->
+                            <button onclick="setWbTool('pen')" id="wb-tool-pen" class="p-2 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center gap-1 transition" title="Draw Pen">
+                                <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i>
+                                <span class="hidden md:inline">Draw</span>
+                            </button>
+                            <!-- Eraser Tool -->
+                            <button onclick="setWbTool('eraser')" id="wb-tool-eraser" class="p-2 rounded-lg bg-surface-700 hover:bg-surface-600 text-gray-200 text-xs font-medium flex items-center gap-1 transition" title="Eraser">
+                                <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                                <span class="hidden md:inline">Erase</span>
+                            </button>
+                            <!-- Text Tool -->
+                            <button onclick="setWbTool('text')" id="wb-tool-text" class="p-2 rounded-lg bg-surface-700 hover:bg-surface-600 text-gray-200 text-xs font-medium flex items-center gap-1 transition" title="Click anywhere on board to type">
+                                <i data-lucide="type" class="w-3.5 h-3.5"></i>
+                                <span class="hidden md:inline">Type</span>
+                            </button>
+
+                            <div class="h-5 w-px bg-gray-700 mx-1"></div>
+
+                            <!-- Color Swatches -->
+                            <div class="flex items-center gap-1">
+                                <button onclick="setWbColor('#111827')" class="w-5 h-5 rounded-full bg-gray-900 border-2 border-white ring-1 ring-gray-500" title="Black"></button>
+                                <button onclick="setWbColor('#2563eb')" class="w-5 h-5 rounded-full bg-blue-600 border border-white/40" title="Blue"></button>
+                                <button onclick="setWbColor('#dc2626')" class="w-5 h-5 rounded-full bg-red-600 border border-white/40" title="Red"></button>
+                                <button onclick="setWbColor('#059669')" class="w-5 h-5 rounded-full bg-emerald-600 border border-white/40" title="Green"></button>
+                            </div>
+
+                            <!-- Brush Size -->
+                            <select id="wb-size" onchange="setWbSize(this.value)" class="bg-surface-700 text-white text-xs rounded-lg px-2 py-1.5 border border-gray-600 outline-none">
+                                <option value="3">Thin</option>
+                                <option value="6" selected>Medium</option>
+                                <option value="12">Thick</option>
+                            </select>
+
+                            <!-- Clear Board -->
+                            <button onclick="clearWhiteboard()" class="p-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-medium flex items-center gap-1 transition" title="Clear Whiteboard">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+
+                            <!-- Close Whiteboard -->
+                            <button onclick="toggleWhiteboard()" class="p-2 rounded-lg bg-surface-700 hover:bg-surface-600 text-gray-300 transition" title="Close Whiteboard">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Canvas Wrapper -->
+                    <div id="wb-canvas-wrapper" class="relative flex-1 w-full h-full bg-white overflow-hidden">
+                        <canvas id="whiteboard-canvas" class="block w-full h-full cursor-pen touch-none"></canvas>
+                        
+                        <!-- Vector Text Layer (Movable & Editable Text Boxes) -->
+                        <div id="wb-text-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+                        <!-- Floating Action Bar for Selected Text Box -->
+                        <div id="wb-selected-bar" class="hidden absolute z-30 flex items-center gap-1 bg-surface-800 text-white px-2 py-1 rounded-lg shadow-xl border border-gray-700 text-xs">
+                            <button type="button" onclick="editSelectedTextBox()" class="px-2 py-1 rounded hover:bg-surface-700 text-blue-300 font-medium flex items-center gap-1" title="Edit Text (or Double-Click)">
+                                <i data-lucide="edit-3" class="w-3 h-3"></i>
+                                <span>Edit</span>
+                            </button>
+                            <div class="w-px h-3.5 bg-gray-700"></div>
+                            <button type="button" onclick="deleteSelectedTextBox()" class="px-1.5 py-1 rounded hover:bg-red-500/20 text-red-400 flex items-center gap-1" title="Delete Text Box (Del)">
+                                <i data-lucide="trash" class="w-3 h-3"></i>
+                            </button>
+                        </div>
+
+                        <!-- Floating Inline Textarea for Typing/Editing on Canvas -->
+                        <textarea 
+                            id="wb-text-input" 
+                            rows="1"
+                            placeholder="Type here... (Enter to place)"
+                            class="hidden absolute z-20 bg-white/95 text-gray-900 font-semibold px-2 py-1 border-2 border-blue-500 rounded shadow-lg outline-none resize-none overflow-hidden leading-snug min-w-[180px]"
+                        ></textarea>
+                    </div>
+                </div>
+
+                <!-- VIDEO PARTICIPANTS GRID -->
+                <div id="video-grid" class="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3 sm:gap-4 auto-rows-fr overflow-y-auto">
+                    <!-- Local User Card + Simulated Participants injected dynamically via JS -->
+                </div>
+            </div>
+
+            <!-- SIDE CHAT DRAWER (Last 10 Messages Only) -->
+            <aside id="chat-drawer" class="hidden w-full sm:w-80 md:w-96 bg-surface-800 border border-gray-800 rounded-2xl flex flex-col shrink-0 overflow-hidden shadow-2xl absolute sm:relative inset-3 sm:inset-auto z-30">
+                <!-- Chat Header -->
+                <div class="px-4 py-3 border-b border-gray-800 flex items-center justify-between bg-surface-800">
+                    <div>
+                        <h3 class="font-semibold text-sm text-white flex items-center gap-2">
+                            <i data-lucide="message-square" class="w-4 h-4 text-blue-400"></i>
+                            Room Chat
+                        </h3>
+                        <p class="text-[11px] text-gray-400">Auto-saves only the last 10 messages</p>
+                    </div>
+                    <button onclick="toggleChat()" class="p-1.5 rounded-lg hover:bg-surface-700 text-gray-400 hover:text-white transition">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Message Counter Pill -->
+                <div class="px-4 py-1.5 bg-surface-900/60 border-b border-gray-800/60 flex items-center justify-between text-[11px] text-gray-400">
+                    <span>Ephemeral History</span>
+                    <span id="chat-count-badge" class="font-mono text-blue-400">0 / 10</span>
+                </div>
+
+                <!-- Messages Feed -->
+                <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3">
+                    <!-- Rendered dynamically -->
+                </div>
+
+                <!-- Chat Input Form -->
+                <form onsubmit="sendChatMessage(event)" class="p-3 border-t border-gray-800 bg-surface-900/40 flex items-center gap-2">
+                    <input 
+                        type="text" 
+                        id="chat-input" 
+                        placeholder="Send a message to everyone..." 
+                        autocomplete="off"
+                        class="flex-1 bg-surface-900 border border-gray-700 focus:border-blue-500 rounded-xl px-3 py-2 text-xs sm:text-sm text-white placeholder-gray-500 outline-none"
+                    >
+                    <button type="submit" class="p-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl transition shrink-0" title="Send">
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                    </button>
+                </form>
+            </aside>
+
+        </main>
+
+        <!-- Bottom Control Bar -->
+        <footer class="h-20 px-4 bg-surface-900 border-t border-gray-800/80 flex items-center justify-between shrink-0">
+            <!-- Left Info -->
+            <div class="hidden md:flex items-center gap-2 text-xs text-gray-400">
+                <span class="font-medium text-gray-200" id="footer-user-badge">Participant</span>
+                <span>•</span>
+                <span id="participant-count-text">4 in room</span>
+            </div>
+
+            <!-- Center Controls -->
+            <div class="flex items-center justify-center gap-2 sm:gap-3 mx-auto">
+                <!-- Mic Toggle -->
+                <button id="btn-toggle-mic" onclick="toggleMic()" class="flex flex-col items-center justify-center w-14 sm:w-16 h-14 rounded-2xl bg-surface-800 hover:bg-surface-700 border border-gray-700/70 text-white transition">
+                    <i data-lucide="mic" id="icon-mic" class="w-5 h-5 mb-1"></i>
+                    <span id="label-mic" class="text-[10px] font-medium">Mute</span>
+                </button>
+
+                <!-- Camera Toggle -->
+                <button id="btn-toggle-cam" onclick="toggleCam()" class="flex flex-col items-center justify-center w-14 sm:w-16 h-14 rounded-2xl bg-surface-800 hover:bg-surface-700 border border-gray-700/70 text-white transition">
+                    <i data-lucide="video" id="icon-cam" class="w-5 h-5 mb-1"></i>
+                    <span id="label-cam" class="text-[10px] font-medium">Stop Video</span>
+                </button>
+
+                <!-- HOST ONLY: Whiteboard Toggle (Only revealed when user logged in via በፀሎት -> Betselot) -->
+                <button id="btn-toggle-wb" onclick="toggleWhiteboard()" class="hidden flex-col items-center justify-center w-16 sm:w-20 h-14 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition">
+                    <i data-lucide="presentation" class="w-5 h-5 mb-1"></i>
+                    <span class="text-[10px] font-semibold">Whiteboard</span>
+                </button>
+
+                <!-- Small Chat Toggle Button -->
+                <button id="btn-toggle-chat" onclick="toggleChat()" class="relative flex flex-col items-center justify-center w-14 sm:w-16 h-14 rounded-2xl bg-surface-800 hover:bg-surface-700 border border-gray-700/70 text-white transition">
+                    <i data-lucide="message-square" class="w-5 h-5 mb-1"></i>
+                    <span class="text-[10px] font-medium">Chat</span>
+                    <span id="chat-unread-dot" class="hidden absolute top-2.5 right-3.5 w-2.5 h-2.5 rounded-full bg-blue-500 ring-2 ring-surface-800"></span>
+                </button>
+
+                <!-- Leave Button -->
+                <button onclick="leaveMeeting()" class="flex flex-col items-center justify-center w-16 sm:w-20 h-14 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-semibold shadow-lg shadow-red-600/20 transition ml-1 sm:ml-2">
+                    <i data-lucide="phone-off" class="w-5 h-5 mb-1"></i>
+                    <span class="text-[10px]">Leave</span>
+                </button>
+            </div>
+
+            <!-- Right Spacer for desktop alignment -->
+            <div class="hidden md:flex items-center justify-end w-32">
+                <span class="text-[11px] text-gray-500">Collective Learning</span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- ==================== GITHUB & VERCEL DEPLOYMENT MODAL ==================== -->
+    <div id="github-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-surface-800 border border-gray-700 rounded-3xl max-w-xl w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-gray-900 border border-gray-700">
+                        <i data-lucide="github" class="w-5 h-5 text-white"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-white text-base">Deploy on GitHub & Vercel</h3>
+                        <p class="text-xs text-gray-400">100% single-file repository — only index.html needed</p>
+                    </div>
+                </div>
+                <button onclick="closeGithubModal()" class="p-2 rounded-xl hover:bg-surface-700 text-gray-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="bg-surface-900 rounded-2xl p-4 border border-gray-800 space-y-2.5 text-xs text-gray-300 leading-relaxed">
+                <p><strong class="text-white">1. Single-File Repo:</strong> Yes! Only <code class="text-blue-400">index.html</code> goes into your GitHub repository (no <code class="text-gray-400">package.json</code>, CSS, or extra JS files needed).</p>
+                <p><strong class="text-white">2. Push to GitHub:</strong> Create a repo (e.g. <code class="text-blue-400">collective-learning</code>), add <code class="text-blue-400">index.html</code>, and commit.</p>
+                <p><strong class="text-white">3. Deploy to Vercel:</strong> Go to <em>vercel.com → Add New Project</em>, import your GitHub repo, leave all build settings at their defaults, and click <strong class="text-emerald-400">Deploy</strong>.</p>
+                <p><strong class="text-white">4. Host Secret Login:</strong> Type <code class="text-amber-300 font-semibold">በፀሎት</code> in the name box to join as <strong class="text-white">Betselot</strong> with exclusive Whiteboard access.</p>
+            </div>
+
+            <div class="flex items-center justify-end gap-3 pt-2">
+                <button id="copy-source-btn" onclick="copyFullSourceCode()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 transition">
+                    <i data-lucide="copy" class="w-4 h-4"></i>
+                    <span>Copy Full index.html Code</span>
+                </button>
+                <button onclick="closeGithubModal()" class="px-4 py-2.5 rounded-xl bg-surface-700 hover:bg-surface-600 text-gray-200 text-xs font-medium transition">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden bg-surface-800 border border-gray-700 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2">
+        <i data-lucide="info" class="w-4 h-4 text-blue-400"></i>
+        <span id="toast-message">Notification</span>
+    </div>
+
+    <script>
+        // ==================== APPLICATION STATE ====================
+        const state = {
+            userName: '',
+            isHost: false, // True ONLY when user enters 'በፀሎት'
+            micOn: true,
+            camOn: true,
+            localStream: null,
+            chatOpen: false,
+            whiteboardOpen: false,
+            messages: [], // Strictly capped at 10 messages
+            meetingSeconds: 0,
+            timerInterval: null,
+            // Simulated remote classmates
+            participants: [
+                {
+                    id: 'p1',
+                    name: 'Maya Lin',
+                    initials: 'ML',
+                    color: 'from-purple-500 to-indigo-600',
+                    micOn: true,
+                    camOn: true,
+                    speaking: false,
+                    role: 'Student'
+                },
+                {
+                    id: 'p2',
+                    name: 'Jordan Brooks',
+                    initials: 'JB',
+                    color: 'from-emerald-500 to-teal-600',
+                    micOn: false,
+                    camOn: true,
+                    speaking: false,
+                    role: 'Student'
+                },
+                {
+                    id: 'p3',
+                    name: 'Sora Takahashi',
+                    initials: 'ST',
+                    color: 'from-rose-500 to-pink-600',
+                    micOn: true,
+                    camOn: false,
+                    speaking: false,
+                    role: 'Student'
+                }
+            ]
+        };
+
+        // Whiteboard State
+        const wb = {
+            tool: 'pen',
+            color: '#111827',
+            size: 6,
+            isDrawing: false,
+            lastX: 0,
+            lastY: 0,
+            activeTextBox: null, // Stores { id, cssX, cssY, fontSize, color } while editing
+            textItems: [],       // Array of { id, text, x, y, color, fontSize }
+            selectedId: null,    // Currently selected text box ID
+            draggingId: null,    // ID of text box currently being dragged
+            dragOffsetX: 0,
+            dragOffsetY: 0,
+            nextTextId: 1
+        };
+
+        // ==================== INITIALIZATION ====================
+        window.onload = () => {
+            lucide.createIcons();
+            initLobbyMedia();
+            setupHostSecretListener();
+            initWhiteboardEvents();
+            setupWhiteboardResizeObserver();
+        };
+
+        // Detect when user types 'በፀሎት' in the lobby name box
+        function setupHostSecretListener() {
+            const input = document.getElementById('username-input');
+            const badge = document.getElementById('host-detected-badge');
+            if (!input || !badge) return;
+            input.addEventListener('input', (e) => {
+                if (e.target.value.trim() === 'በፀሎት') {
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+            });
+        }
+
+        // Observe wrapper size changes for accurate 1:1 canvas scaling
+        function setupWhiteboardResizeObserver() {
+            const wrapper = document.getElementById('wb-canvas-wrapper');
+            if (!wrapper || typeof ResizeObserver === 'undefined') return;
+            const ro = new ResizeObserver(() => {
+                if (state.whiteboardOpen) {
+                    resizeWhiteboardCanvas();
+                }
+            });
+            ro.observe(wrapper);
+        }
+
+        // Request Camera & Mic on Lobby Load (with graceful fallback if denied/unavailable)
+        async function initLobbyMedia() {
+            const lobbyVideo = document.getElementById('lobby-video');
+            const lobbyAvatar = document.getElementById('lobby-avatar');
+            const statusText = document.getElementById('lobby-cam-status');
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+                state.localStream = stream;
+                lobbyVideo.srcObject = stream;
+                lobbyVideo.classList.remove('hidden');
+                lobbyAvatar.classList.add('hidden');
+            } catch (err) {
+                console.warn('Webcam/Mic unavailable or permission denied, using simulated mode:', err);
+                state.camOn = false;
+                statusText.textContent = 'Camera unavailable (Simulated Avatar Active)';
+                updateLobbyMediaButtons();
+            }
+        }
+
+        function toggleLobbyMic() {
+            state.micOn = !state.micOn;
+            if (state.localStream) {
+                state.localStream.getAudioTracks().forEach(t => t.enabled = state.micOn);
+            }
+            updateLobbyMediaButtons();
+        }
+
+        function toggleLobbyCam() {
+            state.camOn = !state.camOn;
+            const lobbyVideo = document.getElementById('lobby-video');
+            const lobbyAvatar = document.getElementById('lobby-avatar');
+
+            if (state.localStream) {
+                state.localStream.getVideoTracks().forEach(t => t.enabled = state.camOn);
+                if (state.camOn) {
+                    lobbyVideo.classList.remove('hidden');
+                    lobbyAvatar.classList.add('hidden');
+                } else {
+                    lobbyVideo.classList.add('hidden');
+                    lobbyAvatar.classList.remove('hidden');
+                }
+            } else {
+                // Simulated toggle
+                document.getElementById('lobby-cam-status').textContent = state.camOn ? 'Simulated Camera Ready' : 'Camera is Off';
+            }
+            updateLobbyMediaButtons();
+        }
+
+        function updateLobbyMediaButtons() {
+            const micBtn = document.getElementById('lobby-mic-btn');
+            const micIcon = document.getElementById('lobby-mic-icon');
+            const camBtn = document.getElementById('lobby-cam-btn');
+            const camIcon = document.getElementById('lobby-cam-icon');
+
+            micBtn.className = `p-2 rounded-full transition ${state.micOn ? 'bg-surface-700 hover:bg-surface-600 text-white' : 'bg-red-600 text-white'}`;
+            micIcon.setAttribute('data-lucide', state.micOn ? 'mic' : 'mic-off');
+
+            camBtn.className = `p-2 rounded-full transition ${state.camOn ? 'bg-surface-700 hover:bg-surface-600 text-white' : 'bg-red-600 text-white'}`;
+            camIcon.setAttribute('data-lucide', state.camOn ? 'video' : 'video-off');
+            lucide.createIcons();
+        }
+
+        // ==================== JOIN MEETING LOGIC ====================
+        function handleJoin(event) {
+            event.preventDefault();
+            const rawInput = document.getElementById('username-input').value.trim();
+            if (!rawInput) return;
+
+            // Special Rule: If user enters 'በፀሎት', they become Host 'Betselot'
+            if (rawInput === 'በፀሎት') {
+                state.userName = 'Betselot';
+                state.isHost = true;
+            } else {
+                state.userName = rawInput;
+                state.isHost = false;
+            }
+
+            // Switch Screens
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('meeting-screen').classList.remove('hidden');
+
+            // Configure Host-Exclusive Whiteboard Button
+            const wbBtn = document.getElementById('btn-toggle-wb');
+            const footerBadge = document.getElementById('footer-user-badge');
+            if (state.isHost) {
+                wbBtn.classList.remove('hidden');
+                wbBtn.classList.add('flex');
+                footerBadge.innerHTML = `<span class="text-amber-400 font-semibold">★ Betselot (Host)</span>`;
+                showToast('Welcome Betselot! Host Whiteboard unlocked.');
+            } else {
+                wbBtn.classList.add('hidden');
+                wbBtn.classList.remove('flex');
+                footerBadge.textContent = `${state.userName} (You)`;
+            }
+
+            // Render Video Grid & Start Simulations
+            renderVideoGrid();
+            updateControlBarUI();
+            startMeetingTimer();
+            seedInitialChat();
+            startParticipantSimulation();
+        }
+
+        function leaveMeeting() {
+            clearInterval(state.timerInterval);
+            if (state.localStream) {
+                state.localStream.getTracks().forEach(track => track.stop());
+            }
+            location.reload();
+        }
+
+        // ==================== VIDEO GRID RENDERING ====================
+        function renderVideoGrid() {
+            const grid = document.getElementById('video-grid');
+            grid.innerHTML = '';
+
+            // 1. Local User Tile
+            const localTile = document.createElement('div');
+            localTile.id = 'tile-local';
+            localTile.className = 'relative bg-surface-800 rounded-2xl overflow-hidden border border-gray-800 flex items-center justify-center min-h-[180px] transition-all';
+
+            const initials = state.userName.slice(0, 2).toUpperCase();
+            localTile.innerHTML = `
+                <video id="local-meeting-video" autoplay muted playsinline class="w-full h-full object-cover mirror-video ${state.camOn && state.localStream ? '' : 'hidden'}"></video>
+                
+                <!-- Fallback Avatar when cam is off or simulated -->
+                <div id="local-meeting-avatar" class="${state.camOn && state.localStream ? 'hidden' : 'flex'} flex-col items-center justify-center">
+                    <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-lg">
+                        ${initials}
+                    </div>
+                    ${state.camOn && !state.localStream ? '<span class="mt-2 text-[11px] text-emerald-400">Simulated Cam Active</span>' : ''}
+                </div>
+
+                <!-- Name Tag Overlay -->
+                <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+                    <div class="flex items-center gap-2 bg-black/65 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
+                        <span class="text-xs font-medium text-white">${escapeHTML(state.userName)} (You)</span>
+                        ${state.isHost ? '<span class="px-1.5 py-0.5 text-[10px] font-bold bg-amber-500 text-black rounded">HOST</span>' : ''}
+                    </div>
+                    <div id="local-mic-badge" class="p-1.5 rounded-lg ${state.micOn ? 'bg-black/65 text-white' : 'bg-red-600 text-white'}">
+                        <i data-lucide="${state.micOn ? 'mic' : 'mic-off'}" class="w-3.5 h-3.5"></i>
+                    </div>
+                </div>
+            `;
+            grid.appendChild(localTile);
+
+            // Attach live stream to local tile video element if available
+            if (state.localStream) {
+                const vid = document.getElementById('local-meeting-video');
+                vid.srcObject = state.localStream;
+            }
+
+            // 2. Remote Simulated Participants
+            state.participants.forEach(p => {
+                const tile = document.createElement('div');
+                tile.id = `tile-${p.id}`;
+                tile.className = `relative bg-surface-800 rounded-2xl overflow-hidden border border-gray-800 flex items-center justify-center min-h-[180px] transition-all ${p.speaking ? 'speaking-ring' : ''}`;
+
+                tile.innerHTML = `
+                    <!-- Simulated Animated Canvas Feed if Cam On -->
+                    ${p.camOn ? `
+                        <div class="absolute inset-0 bg-gradient-to-br ${p.color} opacity-20"></div>
+                        <div class="relative flex flex-col items-center">
+                            <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br ${p.color} flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-xl ring-4 ring-white/10">
+                                ${p.initials}
+                            </div>
+                            <span class="mt-2 px-2 py-0.5 rounded-full bg-black/40 text-[10px] text-gray-200 flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> HD Video
+                            </span>
+                        </div>
+                    ` : `
+                        <div class="flex flex-col items-center">
+                            <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-surface-700 border border-gray-600 flex items-center justify-center text-xl font-bold text-gray-300">
+                                ${p.initials}
+                            </div>
+                            <span class="mt-2 text-[11px] text-gray-500">Camera Off</span>
+                        </div>
+                    `}
+
+                    <!-- Name Tag Overlay -->
+                    <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+                        <div class="flex items-center gap-2 bg-black/65 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
+                            <span class="text-xs font-medium text-white">${p.name}</span>
+                        </div>
+                        <div class="p-1.5 rounded-lg ${p.micOn ? 'bg-black/65 text-white' : 'bg-red-600 text-white'}">
+                            <i data-lucide="${p.micOn ? 'mic' : 'mic-off'}" class="w-3.5 h-3.5"></i>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(tile);
+            });
+
+            // Adjust grid layout if Whiteboard is open (make video tiles compact strip on top/bottom)
+            if (state.whiteboardOpen) {
+                grid.className = 'h-36 sm:h-44 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0 overflow-x-auto';
+                Array.from(grid.children).forEach(el => el.classList.remove('min-h-[180px]'));
+            } else {
+                grid.className = 'flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3 sm:gap-4 auto-rows-fr overflow-y-auto';
+            }
+
+            lucide.createIcons();
+        }
+
+        // ==================== LOCAL CAMERA & MIC CONTROLS ====================
+        function toggleMic() {
+            state.micOn = !state.micOn;
+            if (state.localStream) {
+                state.localStream.getAudioTracks().forEach(track => track.enabled = state.micOn);
+            }
+            updateControlBarUI();
+            renderVideoGrid();
+        }
+
+        function toggleCam() {
+            state.camOn = !state.camOn;
+            if (state.localStream) {
+                state.localStream.getVideoTracks().forEach(track => track.enabled = state.camOn);
+            }
+            updateControlBarUI();
+            renderVideoGrid();
+        }
+
+        function updateControlBarUI() {
+            const micBtn = document.getElementById('btn-toggle-mic');
+            const micIcon = document.getElementById('icon-mic');
+            const micLabel = document.getElementById('label-mic');
+
+            micBtn.className = `flex flex-col items-center justify-center w-14 sm:w-16 h-14 rounded-2xl border transition ${
+                state.micOn
+                    ? 'bg-surface-800 hover:bg-surface-700 border-gray-700/70 text-white'
+                    : 'bg-red-600/20 hover:bg-red-600/30 border-red-500/50 text-red-400'
+            }`;
+            micIcon.setAttribute('data-lucide', state.micOn ? 'mic' : 'mic-off');
+            micLabel.textContent = state.micOn ? 'Mute' : 'Unmute';
+
+            const camBtn = document.getElementById('btn-toggle-cam');
+            const camIcon = document.getElementById('icon-cam');
+            const camLabel = document.getElementById('label-cam');
+
+            camBtn.className = `flex flex-col items-center justify-center w-14 sm:w-16 h-14 rounded-2xl border transition ${
+                state.camOn
+                    ? 'bg-surface-800 hover:bg-surface-700 border-gray-700/70 text-white'
+                    : 'bg-red-600/20 hover:bg-red-600/30 border-red-500/50 text-red-400'
+            }`;
+            camIcon.setAttribute('data-lucide', state.camOn ? 'video' : 'video-off');
+            camLabel.textContent = state.camOn ? 'Stop Video' : 'Start Video';
+
+            lucide.createIcons();
+        }
+
+        // ==================== HOST WHITEBOARD (BETSELOT ONLY) ====================
+        function toggleWhiteboard() {
+            if (!state.isHost) return; // Guardrail: only Betselot can open
+            
+            // Commit any active text before closing
+            if (state.whiteboardOpen) {
+                commitActiveText();
+            }
+
+            state.whiteboardOpen = !state.whiteboardOpen;
+
+            const wbSection = document.getElementById('whiteboard-section');
+            const wbBtn = document.getElementById('btn-toggle-wb');
+
+            if (state.whiteboardOpen) {
+                wbSection.classList.remove('hidden');
+                wbBtn.classList.add('ring-2', 'ring-amber-400');
+                renderVideoGrid();
+                // Wait a frame for layout flex dimensions to settle, then size canvas accurately
+                requestAnimationFrame(() => {
+                    resizeWhiteboardCanvas();
+                });
+                addChatMessage('System', 'Betselot opened the shared whiteboard for everyone.');
+            } else {
+                wbSection.classList.add('hidden');
+                wbBtn.classList.remove('ring-2', 'ring-amber-400');
+                renderVideoGrid();
+            }
+        }
+
+        function resizeWhiteboardCanvas() {
+            const wrapper = document.getElementById('wb-canvas-wrapper');
+            const canvas = document.getElementById('whiteboard-canvas');
+            if (!wrapper || !canvas) return;
+
+            const rect = wrapper.getBoundingClientRect();
+            const cssWidth = Math.floor(rect.width);
+            const cssHeight = Math.floor(rect.height);
+            if (cssWidth <= 0 || cssHeight <= 0) return;
+
+            const dpr = window.devicePixelRatio || 1;
+
+            // Save existing drawing before resizing
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+            if (canvas.width > 0 && canvas.height > 0) {
+                tempCtx.drawImage(canvas, 0, 0);
+            }
+
+            // Set internal bitmap resolution scaled by DPR, while keeping CSS dimensions 1:1
+            canvas.width = Math.round(cssWidth * dpr);
+            canvas.height = Math.round(cssHeight * dpr);
+            canvas.style.width = `${cssWidth}px`;
+            canvas.style.height = `${cssHeight}px`;
+
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+            // Restore previous drawing in CSS coordinate space
+            if (tempCanvas.width > 0 && tempCanvas.height > 0) {
+                ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
+                ctx.drawImage(tempCanvas, 0, 0);
+                ctx.restore();
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            if (state.whiteboardOpen) {
+                commitActiveText();
+                resizeWhiteboardCanvas();
+            }
+        });
+
+        function setWbTool(tool) {
+            // Always commit any open text box before switching tools
+            commitActiveText();
+            wb.tool = tool;
+            const canvas = document.getElementById('whiteboard-canvas');
+
+            // Clear selection when leaving select mode
+            if (tool !== 'select') {
+                selectTextBox(null);
+            }
+
+            // Reset button highlights
+            ['select', 'pen', 'eraser', 'text'].forEach(t => {
+                const btn = document.getElementById(`wb-tool-${t}`);
+                if (!btn) return;
+                if (t === tool) {
+                    btn.className = 'p-2 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center gap-1 transition';
+                } else {
+                    btn.className = 'p-2 rounded-lg bg-surface-700 hover:bg-surface-600 text-gray-200 text-xs font-medium flex items-center gap-1 transition';
+                }
+            });
+
+            canvas.classList.remove('cursor-select', 'cursor-pen', 'cursor-eraser', 'cursor-text');
+            canvas.classList.add(`cursor-${tool}`);
+            renderTextLayer();
+        }
+
+        function setWbColor(hex) {
+            wb.color = hex;
+            const textInput = document.getElementById('wb-text-input');
+            if (wb.activeTextBox && !textInput.classList.contains('hidden')) {
+                wb.activeTextBox.color = hex;
+                textInput.style.color = hex;
+            }
+            // Also update color if a text box is currently selected
+            if (wb.selectedId) {
+                const item = wb.textItems.find(t => t.id === wb.selectedId);
+                if (item) {
+                    item.color = hex;
+                    renderTextLayer();
+                }
+            }
+            if (wb.tool === 'eraser') setWbTool('pen');
+        }
+
+        function setWbSize(val) {
+            wb.size = parseInt(val, 10);
+            const fontSize = Math.max(18, wb.size * 3.5);
+            const textInput = document.getElementById('wb-text-input');
+            if (wb.activeTextBox && !textInput.classList.contains('hidden')) {
+                wb.activeTextBox.fontSize = fontSize;
+                textInput.style.fontSize = `${fontSize}px`;
+            }
+            // Also update size if a text box is currently selected
+            if (wb.selectedId) {
+                const item = wb.textItems.find(t => t.id === wb.selectedId);
+                if (item) {
+                    item.fontSize = fontSize;
+                    renderTextLayer();
+                    positionSelectedBar();
+                }
+            }
+        }
+
+        function clearWhiteboard() {
+            const textInput = document.getElementById('wb-text-input');
+            textInput.classList.add('hidden');
+            textInput.value = '';
+            wb.activeTextBox = null;
+            wb.textItems = [];
+            selectTextBox(null);
+            renderTextLayer();
+
+            const canvas = document.getElementById('whiteboard-canvas');
+            const rect = canvas.getBoundingClientRect();
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, rect.width, rect.height);
+            showToast('Whiteboard cleared');
+        }
+
+        // Commits the floating text input into a movable, re-editable text item
+        function commitActiveText() {
+            const textInput = document.getElementById('wb-text-input');
+            if (!wb.activeTextBox || textInput.classList.contains('hidden')) {
+                wb.activeTextBox = null;
+                return;
+            }
+
+            const rawText = textInput.value;
+            const { id, cssX, cssY, fontSize, color } = wb.activeTextBox;
+
+            // Hide and clear state BEFORE updating layer to prevent double-commits
+            textInput.classList.add('hidden');
+            textInput.value = '';
+            wb.activeTextBox = null;
+
+            if (rawText.trim().length > 0) {
+                if (id) {
+                    // Updating an existing text box
+                    const existing = wb.textItems.find(t => t.id === id);
+                    if (existing) {
+                        existing.text = rawText;
+                        existing.x = cssX;
+                        existing.y = cssY;
+                        existing.fontSize = fontSize;
+                        existing.color = color || wb.color;
+                        selectTextBox(existing.id);
+                    }
+                } else {
+                    // Creating a new text box
+                    const newItem = {
+                        id: `txt-${wb.nextTextId++}`,
+                        text: rawText,
+                        x: cssX,
+                        y: cssY,
+                        color: color || wb.color,
+                        fontSize: fontSize
+                    };
+                    wb.textItems.push(newItem);
+                    if (wb.tool === 'select') {
+                        selectTextBox(newItem.id);
+                    }
+                }
+            } else if (id) {
+                // If user cleared all text while editing an existing item, remove it
+                wb.textItems = wb.textItems.filter(t => t.id !== id);
+                if (wb.selectedId === id) selectTextBox(null);
+            }
+
+            renderTextLayer();
+        }
+
+        function openTextEditor(options) {
+            const canvas = document.getElementById('whiteboard-canvas');
+            const textInput = document.getElementById('wb-text-input');
+            const fontSize = options.fontSize || Math.max(18, wb.size * 3.5);
+            const color = options.color || wb.color;
+            const boxX = Math.max(4, Math.min(options.x, Math.max(20, canvas.clientWidth - 190)));
+            const boxY = Math.max(4, Math.min(options.y, Math.max(20, canvas.clientHeight - 44)));
+
+            wb.activeTextBox = {
+                id: options.id || null,
+                cssX: boxX,
+                cssY: boxY,
+                fontSize: fontSize,
+                color: color
+            };
+
+            textInput.style.left = `${boxX}px`;
+            textInput.style.top = `${boxY}px`;
+            textInput.style.color = color;
+            textInput.style.fontSize = `${fontSize}px`;
+            textInput.value = options.text || '';
+            textInput.rows = Math.max(1, (options.text || '').split('\n').length);
+            textInput.classList.remove('hidden');
+            setTimeout(() => {
+                textInput.focus();
+                textInput.setSelectionRange(textInput.value.length, textInput.value.length);
+            }, 0);
+        }
+
+        function selectTextBox(id) {
+            wb.selectedId = id;
+            renderTextLayer();
+            positionSelectedBar();
+        }
+
+        function positionSelectedBar() {
+            const bar = document.getElementById('wb-selected-bar');
+            if (!bar) return;
+            if (!wb.selectedId || wb.tool !== 'select') {
+                bar.classList.add('hidden');
+                return;
+            }
+            const el = document.querySelector(`[data-text-id="${wb.selectedId}"]`);
+            if (!el) {
+                bar.classList.add('hidden');
+                return;
+            }
+            bar.classList.remove('hidden');
+            const topPos = Math.max(6, el.offsetTop - 36);
+            const leftPos = Math.max(6, el.offsetLeft);
+            bar.style.top = `${topPos}px`;
+            bar.style.left = `${leftPos}px`;
+        }
+
+        function editSelectedTextBox() {
+            if (!wb.selectedId) return;
+            const item = wb.textItems.find(t => t.id === wb.selectedId);
+            if (!item) return;
+            document.getElementById('wb-selected-bar').classList.add('hidden');
+            openTextEditor({
+                id: item.id,
+                x: item.x,
+                y: item.y,
+                text: item.text,
+                fontSize: item.fontSize,
+                color: item.color
+            });
+            renderTextLayer();
+        }
+
+        function deleteSelectedTextBox() {
+            if (!wb.selectedId) return;
+            wb.textItems = wb.textItems.filter(t => t.id !== wb.selectedId);
+            selectTextBox(null);
+            renderTextLayer();
+        }
+
+        function renderTextLayer() {
+            const layer = document.getElementById('wb-text-layer');
+            if (!layer) return;
+
+            const isSelectMode = wb.tool === 'select';
+            layer.innerHTML = '';
+
+            wb.textItems.forEach(item => {
+                // Hide static text box while actively editing it in the textarea
+                if (wb.activeTextBox && wb.activeTextBox.id === item.id) return;
+
+                const div = document.createElement('div');
+                div.dataset.textId = item.id;
+                div.className = `wb-text-item ${item.id === wb.selectedId ? 'selected' : ''}`;
+                div.style.left = `${item.x}px`;
+                div.style.top = `${item.y}px`;
+                div.style.color = item.color;
+                div.style.fontSize = `${item.fontSize}px`;
+                div.style.pointerEvents = isSelectMode ? 'auto' : 'none';
+                div.style.cursor = isSelectMode ? 'move' : 'default';
+                div.textContent = item.text;
+
+                if (isSelectMode) {
+                    const startDrag = (e) => {
+                        if (!state.isHost) return;
+                        e.stopPropagation();
+                        if (e.cancelable && e.type === 'touchstart') e.preventDefault();
+
+                        if (wb.activeTextBox) {
+                            commitActiveText();
+                        }
+
+                        selectTextBox(item.id);
+                        const wrapperRect = document.getElementById('wb-canvas-wrapper').getBoundingClientRect();
+                        const clientX = e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
+                        const clientY = e.touches && e.touches.length > 0 ? e.touches[0].clientY : e.clientY;
+
+                        wb.draggingId = item.id;
+                        wb.dragOffsetX = (clientX - wrapperRect.left) - item.x;
+                        wb.dragOffsetY = (clientY - wrapperRect.top) - item.y;
+                    };
+
+                    div.addEventListener('mousedown', startDrag);
+                    div.addEventListener('touchstart', startDrag, { passive: false });
+
+                    // Double-click to edit text inline
+                    div.addEventListener('dblclick', (e) => {
+                        e.stopPropagation();
+                        selectTextBox(item.id);
+                        editSelectedTextBox();
+                    });
+                }
+
+                layer.appendChild(div);
+            });
+
+            positionSelectedBar();
+        }
+
+        function initWhiteboardEvents() {
+            const canvas = document.getElementById('whiteboard-canvas');
+            const wrapper = document.getElementById('wb-canvas-wrapper');
+            const textInput = document.getElementById('wb-text-input');
+            const ctx = canvas.getContext('2d');
+
+            // Exact 1:1 cursor coordinates relative to the canvas CSS box
+            const getCoords = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches && e.touches.length > 0 ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: clientX - rect.left,
+                    y: clientY - rect.top
+                };
+            };
+
+            const startAction = (e) => {
+                if (!state.isHost) return;
+                const { x, y } = getCoords(e);
+
+                if (wb.tool === 'select') {
+                    // Clicking empty background deselects active text box & commits edits
+                    if (wb.activeTextBox) {
+                        commitActiveText();
+                    }
+                    selectTextBox(null);
+                    return;
+                }
+
+                if (wb.tool === 'text') {
+                    e.preventDefault();
+                    // If a previous text box was open, commit its text first!
+                    if (wb.activeTextBox) {
+                        commitActiveText();
+                    }
+
+                    const fontSize = Math.max(18, wb.size * 3.5);
+                    openTextEditor({
+                        id: null,
+                        x: x,
+                        y: y - fontSize / 2,
+                        text: '',
+                        fontSize: fontSize,
+                        color: wb.color
+                    });
+                    return;
+                }
+
+                // If drawing/erasing while a text box was open, commit the text first
+                if (wb.activeTextBox) {
+                    commitActiveText();
+                }
+
+                wb.isDrawing = true;
+                wb.lastX = x;
+                wb.lastY = y;
+
+                // Draw an immediate dot on click/tap so single clicks register cleanly
+                ctx.beginPath();
+                ctx.arc(x, y, (wb.tool === 'eraser' ? wb.size * 3.5 : wb.size) / 2, 0, Math.PI * 2);
+                ctx.fillStyle = wb.tool === 'eraser' ? '#ffffff' : wb.color;
+                ctx.fill();
+            };
+
+            const moveAction = (e) => {
+                // Handle dragging a selected text box
+                if (wb.draggingId && state.isHost) {
+                    if (e.cancelable) e.preventDefault();
+                    const { x, y } = getCoords(e);
+                    const item = wb.textItems.find(t => t.id === wb.draggingId);
+                    if (item) {
+                        item.x = Math.max(0, Math.min(x - wb.dragOffsetX, wrapper.clientWidth - 40));
+                        item.y = Math.max(0, Math.min(y - wb.dragOffsetY, wrapper.clientHeight - 24));
+                        const el = document.querySelector(`[data-text-id="${item.id}"]`);
+                        if (el) {
+                            el.style.left = `${item.x}px`;
+                            el.style.top = `${item.y}px`;
+                        }
+                        positionSelectedBar();
+                    }
+                    return;
+                }
+
+                if (!wb.isDrawing || !state.isHost) return;
+                if (e.cancelable) e.preventDefault();
+                const { x, y } = getCoords(e);
+
+                ctx.beginPath();
+                ctx.moveTo(wb.lastX, wb.lastY);
+                ctx.lineTo(x, y);
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                if (wb.tool === 'eraser') {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = wb.size * 3.5;
+                } else {
+                    ctx.strokeStyle = wb.color;
+                    ctx.lineWidth = wb.size;
+                }
+
+                ctx.stroke();
+                wb.lastX = x;
+                wb.lastY = y;
+            };
+
+            const endAction = () => {
+                wb.isDrawing = false;
+                wb.draggingId = null;
+            };
+
+            // Mouse events
+            canvas.addEventListener('mousedown', startAction);
+            window.addEventListener('mousemove', moveAction);
+            window.addEventListener('mouseup', endAction);
+
+            // Touch events
+            canvas.addEventListener('touchstart', startAction, { passive: false });
+            window.addEventListener('touchmove', moveAction, { passive: false });
+            window.addEventListener('touchend', endAction);
+
+            // Keyboard shortcut: Delete/Backspace removes selected text box when not typing
+            window.addEventListener('keydown', (e) => {
+                if (!state.whiteboardOpen || !wb.selectedId || wb.activeTextBox) return;
+                const activeTag = document.activeElement?.tagName;
+                if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+                if (e.key === 'Delete' || e.key === 'Backspace') {
+                    e.preventDefault();
+                    deleteSelectedTextBox();
+                }
+            });
+
+            // Auto-expand textarea height for multi-line typing
+            textInput.addEventListener('input', () => {
+                textInput.rows = Math.max(1, textInput.value.split('\n').length);
+            });
+
+            // Enter commits text to canvas; Shift+Enter adds a new line; Escape cancels
+            textInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    commitActiveText();
+                } else if (e.key === 'Escape') {
+                    textInput.classList.add('hidden');
+                    textInput.value = '';
+                    wb.activeTextBox = null;
+                }
+            });
+
+            // Clicking outside the text box (e.g., color picker, toolbar, anywhere else) commits the text permanently
+            textInput.addEventListener('blur', () => {
+                setTimeout(() => {
+                    if (wb.activeTextBox && document.activeElement !== textInput) {
+                        commitActiveText();
+                    }
+                }, 80);
+            });
+        }
+
+        // ==================== SIDE CHAT (LAST 10 MESSAGES ONLY) ====================
+        function toggleChat() {
+            state.chatOpen = !state.chatOpen;
+            const drawer = document.getElementById('chat-drawer');
+            const unreadDot = document.getElementById('chat-unread-dot');
+            const btn = document.getElementById('btn-toggle-chat');
+
+            if (state.chatOpen) {
+                drawer.classList.remove('hidden');
+                unreadDot.classList.add('hidden');
+                btn.classList.add('border-blue-500', 'bg-surface-700');
+                renderChatMessages();
+            } else {
+                drawer.classList.add('hidden');
+                btn.classList.remove('border-blue-500', 'bg-surface-700');
+            }
+        }
+
+        function addChatMessage(sender, text, isSelf = false) {
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            state.messages.push({ sender, text, time, isSelf });
+
+            // STRICT RULE: Keep ONLY the last 10 messages
+            if (state.messages.length > 10) {
+                state.messages = state.messages.slice(-10);
+            }
+
+            if (!state.chatOpen) {
+                document.getElementById('chat-unread-dot').classList.remove('hidden');
+            }
+            renderChatMessages();
+        }
+
+        function sendChatMessage(event) {
+            event.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            addChatMessage(state.userName, text, true);
+            input.value = '';
+        }
+
+        function renderChatMessages() {
+            const container = document.getElementById('chat-messages');
+            const badge = document.getElementById('chat-count-badge');
+            badge.textContent = `${state.messages.length} / 10`;
+
+            container.innerHTML = state.messages.map(msg => {
+                if (msg.sender === 'System') {
+                    return `
+                        <div class="text-center">
+                            <span class="inline-block px-2.5 py-1 rounded-full bg-surface-900 text-[11px] text-gray-400 border border-gray-800">
+                                ${escapeHTML(msg.text)}
+                            </span>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'}">
+                        <div class="flex items-center gap-1.5 mb-1 px-1">
+                            <span class="text-[11px] font-semibold ${msg.isSelf ? 'text-blue-400' : 'text-gray-300'}">
+                                ${escapeHTML(msg.sender)}
+                            </span>
+                            <span class="text-[10px] text-gray-500">${msg.time}</span>
+                        </div>
+                        <div class="max-w-[85%] px-3 py-2 rounded-2xl text-xs sm:text-sm leading-relaxed break-words ${
+                            msg.isSelf 
+                                ? 'bg-blue-600 text-white rounded-tr-sm' 
+                                : 'bg-surface-700 text-gray-100 rounded-tl-sm border border-gray-600/40'
+                        }">
+                            ${escapeHTML(msg.text)}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function seedInitialChat() {
+            addChatMessage('Maya Lin', 'Hey everyone! Glad to be in Collective Learning today.');
+            addChatMessage('Jordan Brooks', 'Audio and video look super clear.');
+        }
+
+        // ==================== SIMULATED CLASSROOM ACTIVITY ====================
+        function startMeetingTimer() {
+            const timerEl = document.getElementById('meeting-timer');
+            state.timerInterval = setInterval(() => {
+                state.meetingSeconds++;
+                const mins = String(Math.floor(state.meetingSeconds / 60)).padStart(2, '0');
+                const secs = String(state.meetingSeconds % 60).padStart(2, '0');
+                timerEl.textContent = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        function startParticipantSimulation() {
+            // Subtle speaking indicator simulation
+            setInterval(() => {
+                state.participants.forEach(p => p.speaking = false);
+                const active = state.participants[Math.floor(Math.random() * state.participants.length)];
+                if (active && active.micOn && Math.random() > 0.35) {
+                    active.speaking = true;
+                }
+                renderVideoGrid();
+            }, 3500);
+        }
+
+        // ==================== GITHUB MODAL & UTILITIES ====================
+        function openGithubModal() {
+            document.getElementById('github-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeGithubModal() {
+            document.getElementById('github-modal').classList.add('hidden');
+        }
+
+        function copyFullSourceCode() {
+            const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+            const textarea = document.createElement('textarea');
+            textarea.value = fullHtml;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+
+            const btn = document.getElementById('copy-source-btn');
+            btn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i><span>Copied to Clipboard!</span>`;
+            lucide.createIcons();
+            showToast('Full index.html code copied! Ready to paste into GitHub.');
+            setTimeout(() => {
+                btn.innerHTML = `<i data-lucide="copy" class="w-4 h-4"></i><span>Copy Full index.html Code</span>`;
+                lucide.createIcons();
+            }, 3000);
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(window._toastTimeout);
+            window._toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3500);
+        }
+
+        function escapeHTML(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
